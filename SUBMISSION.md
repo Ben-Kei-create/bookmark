@@ -14,7 +14,7 @@
 4. 確認点：
 - ブックマークの追加・編集・削除・検索・並べ替え
 - Safariで開く・コピー・共有
-- 再起動後もデータが残るか（App Group のコンテナに保存する作りなので、Signing & Capabilities で App Groups に group.com.fumiakiMogi777.BookMaker が入っているか確認）
+- 再起動後もデータが残るか（今は entitlements ファイルがターゲットに紐づいていないため、App Group ではなくアプリ自身の領域に保存されます。共有シート拡張を追加するときに App Groups を有効化）
 - iPadでの表示（iPad対応ONのため、iPadのスクリーンショットも必要）
 5. Product > Archive → Distribute（バージョン 1.0 / ビルド 1、Bundle ID `com.fumiakiMogi777.BookMaker`）
 
