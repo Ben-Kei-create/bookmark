@@ -68,31 +68,31 @@ extension BookmarkEntity {
     func toggleFavorite(in context: NSManagedObjectContext) throws {
         isFavorite.toggle()
         lastModified = Date()
-        try context.save()
+        try BookmarkService.save(context)
     }
 
     func softDelete(in context: NSManagedObjectContext) throws {
         isArchived = true
         lastModified = Date()
-        try context.save()
+        try BookmarkService.save(context)
     }
 
     func update(title: String, description: String, in context: NSManagedObjectContext) throws {
         self.title = title
         self.descriptionText = description
         self.lastModified = Date()
-        try context.save()
+        try BookmarkService.save(context)
     }
 
     func updateTags(_ tagList: [String], in context: NSManagedObjectContext) throws {
         self.tags = tagList.joined(separator: ",")
         self.lastModified = Date()
-        try context.save()
+        try BookmarkService.save(context)
     }
 
     func recordVisit(in context: NSManagedObjectContext) throws {
         self.lastVisited = Date()
-        try context.save()
+        try BookmarkService.save(context)
     }
 }
 

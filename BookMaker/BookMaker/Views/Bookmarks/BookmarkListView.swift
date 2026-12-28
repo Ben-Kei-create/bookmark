@@ -3,6 +3,7 @@ import CoreData
 
 struct BookmarkListView: View {
     @Environment(\.managedObjectContext) private var viewContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @FetchRequest(
         sortDescriptors: [SortDescriptor(\.dateCreated, order: .reverse)],
@@ -10,15 +11,18 @@ struct BookmarkListView: View {
     )
     private var allBookmarks: FetchedResults<BookmarkEntity>
 
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
     @AppStorage("bookmarkLayout") private var bookmarkLayout = "list"
+    @AppStorage("defaultSortOption") private var defaultSortKey = BookmarkSortOption.dateCreatedNewest.rawValue
+    @AppStorage("openLinksIn") private var openLinksIn = "Safari"
+
     @State private var searchText = ""
     @State private var sortOption: BookmarkSortOption = .dateCreatedNewest
     @State private var showAddSheet = false
     @State private var filterFavoritesOnly = false
     @State private var pendingDelete: BookmarkEntity?
-
-    // MARK: - Computed
+    @State private var inAppURL: URL?
+    @State private var showInAppBrowser = false
 
     private var displayBookmarks: [BookmarkEntity] {
         var result = Array(allBookmarks)
@@ -49,10 +53,9 @@ struct BookmarkListView: View {
         for bm in displayBookmarks {
             let day = cal.startOfDay(for: bm.dateCreated)
             let key: String
-            if day == today       { key = AppStrings.today }
+            if day == today { key = AppStrings.today }
             else if day == yesterday { key = AppStrings.yesterday }
-            else                  { key = AppStrings.earlier }
-
+            else { key = AppStrings.earlier }
             groups[key, default: []].append(bm)
         }
 
@@ -60,7 +63,14 @@ struct BookmarkListView: View {
             .compactMap { key in groups[key].map { (key: key, items: $0) } }
     }
 
-    // MARK: - Body
+    private var usesDateGrouping: Bool {
+        sortOption == .dateCreatedNewest || sortOption == .dateCreatedOldest
+    }
+
+    private var gridColumns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
     var body: some View {
         NavigationStack {
@@ -71,13 +81,11 @@ struct BookmarkListView: View {
                     EmptyStateView { showAddSheet = true }
                 } else {
                     VStack(spacing: 0) {
-                        // Search + filter bar
                         VStack(spacing: AppTheme.Spacing.sm) {
                             SearchBarView(
                                 text: $searchText,
                                 placeholder: AppStrings.searchPlaceholder
                             )
-
                             filterChips
                         }
                         .padding(.horizontal, AppTheme.Spacing.lg)
@@ -85,9 +93,7 @@ struct BookmarkListView: View {
                         .background(AppTheme.Colors.paleBackground)
 
                         if displayBookmarks.isEmpty {
-                            Spacer()
-                            ContentUnavailableView.search(text: searchText)
-                            Spacer()
+                            filteredEmptyState
                         } else if bookmarkLayout == "grid" {
                             bookmarkGrid
                         } else {
@@ -102,6 +108,7 @@ struct BookmarkListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if !allBookmarks.isEmpty {
                         Button {
+                            Haptics.medium()
                             showAddSheet = true
                         } label: {
                             ZStack {
@@ -113,6 +120,7 @@ struct BookmarkListView: View {
                                     .foregroundColor(.white)
                             }
                         }
+                        .accessibilityLabel(AppStrings.addNewBookmark)
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
@@ -123,6 +131,11 @@ struct BookmarkListView: View {
             }
             .sheet(isPresented: $showAddSheet) {
                 BookmarkFormView()
+            }
+            .fullScreenCover(isPresented: $showInAppBrowser) {
+                if let inAppURL {
+                    SafariView(url: inAppURL).ignoresSafeArea()
+                }
             }
             .alert(AppStrings.deleteBookmark, isPresented: .init(
                 get: { pendingDelete != nil },
@@ -135,48 +148,72 @@ struct BookmarkListView: View {
             } message: {
                 Text("\"\(pendingDelete?.displayTitle ?? "")\"\(AppStrings.willBeRemoved)")
             }
-        }
-    }
-
-    private func deleteBookmark(_ entity: BookmarkEntity) {
-        try? entity.softDelete(in: viewContext)
-        pendingDelete = nil
-    }
-
-    // MARK: - Filter Chips
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: AppTheme.Spacing.sm) {
-                FilterChip(
-                    label: AppStrings.all,
-                    isSelected: !filterFavoritesOnly
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        filterFavoritesOnly = false
-                    }
+            .onAppear {
+                if let stored = BookmarkSortOption(rawValue: defaultSortKey) {
+                    sortOption = stored
                 }
-
-                FilterChip(
-                    label: AppStrings.favorites,
-                    isSelected: filterFavoritesOnly
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        filterFavoritesOnly = true
-                    }
+            }
+            .onChange(of: defaultSortKey) { _, newValue in
+                if let stored = BookmarkSortOption(rawValue: newValue) {
+                    sortOption = stored
                 }
             }
         }
     }
 
-    // MARK: - Grid
+    private var filteredEmptyState: some View {
+        Group {
+            if filterFavoritesOnly && searchText.isEmpty {
+                EmptyStateView(
+                    title: AppStrings.noFavorites,
+                    accent: AppStrings.favorites,
+                    message: AppStrings.noFavoritesHint,
+                    buttonTitle: AppStrings.showAll,
+                    buttonIcon: "square.grid.2x2",
+                    systemImage: "star"
+                ) {
+                    withAnimation(AppTheme.Motion.snappy) { filterFavoritesOnly = false }
+                }
+            } else {
+                EmptyStateView(
+                    title: AppStrings.noSearchResults,
+                    accent: searchText.isEmpty ? AppStrings.bookmarks : "“\(searchText)”",
+                    message: AppStrings.noSearchResultsHint,
+                    buttonTitle: AppStrings.clearSearch,
+                    buttonIcon: "xmark",
+                    systemImage: "magnifyingglass"
+                ) {
+                    searchText = ""
+                    filterFavoritesOnly = false
+                }
+            }
+        }
+    }
+
+    private func deleteBookmark(_ entity: BookmarkEntity) {
+        try? entity.softDelete(in: viewContext)
+        Haptics.warning()
+        pendingDelete = nil
+    }
+
+    private var filterChips: some View {
+        HStack(spacing: AppTheme.Spacing.sm) {
+            FilterChip(label: AppStrings.all, isSelected: !filterFavoritesOnly) {
+                withAnimation(AppTheme.Motion.snappy) { filterFavoritesOnly = false }
+            }
+            FilterChip(label: AppStrings.favorites, isSelected: filterFavoritesOnly) {
+                withAnimation(AppTheme.Motion.snappy) { filterFavoritesOnly = true }
+            }
+            Spacer()
+            Text("\(displayBookmarks.count)\(AppStrings.bookmarkCount)")
+                .font(AppTheme.Typography.caption(weight: .medium))
+                .foregroundColor(AppTheme.Colors.textSecondary)
+        }
+    }
 
     private var bookmarkGrid: some View {
         ScrollView {
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4),
-                spacing: 16
-            ) {
+            LazyVGrid(columns: gridColumns, spacing: 12) {
                 ForEach(displayBookmarks) { bookmark in
                     NavigationLink {
                         BookmarkDetailView(entity: bookmark)
@@ -184,65 +221,117 @@ struct BookmarkListView: View {
                         BookmarkGridCell(entity: bookmark)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            pendingDelete = bookmark
-                        } label: {
-                            Label(AppStrings.delete, systemImage: "trash")
-                        }
-                    }
+                    .contextMenu { bookmarkMenu(bookmark) }
                 }
             }
             .padding(.horizontal, AppTheme.Spacing.lg)
-            .padding(.top, AppTheme.Spacing.md)
-            .padding(.bottom, 100)
+            .padding(.top, AppTheme.Spacing.sm)
+            .padding(.bottom, AppTheme.Spacing.tabBarClearance)
         }
     }
 
-    // MARK: - List
-
     private var bookmarkList: some View {
-        ScrollView {
-            LazyVStack(spacing: AppTheme.Spacing.lg, pinnedViews: .sectionHeaders) {
+        List {
+            if usesDateGrouping {
                 ForEach(groupedBookmarks, id: \.key) { group in
                     Section {
                         ForEach(group.items) { bookmark in
-                            NavigationLink {
-                                BookmarkDetailView(entity: bookmark)
-                            } label: {
-                                BookmarkRow(entity: bookmark)
-                            }
-                            .buttonStyle(.plain)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    pendingDelete = bookmark
-                                } label: {
-                                    Label(AppStrings.delete, systemImage: "trash")
-                                }
-                            }
+                            listRow(bookmark)
                         }
                     } header: {
                         SectionHeaderLabel(title: group.key)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, AppTheme.Spacing.lg)
-                            .padding(.vertical, AppTheme.Spacing.xs)
-                            .background(AppTheme.Colors.paleBackground)
+                            .textCase(nil)
+                            .padding(.top, 4)
                     }
                 }
+            } else {
+                ForEach(displayBookmarks) { bookmark in
+                    listRow(bookmark)
+                }
             }
-            .padding(.horizontal, AppTheme.Spacing.lg)
-            .padding(.top, AppTheme.Spacing.xs)
-            .padding(.bottom, 100)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .listRowSpacing(10)
+        .safeAreaInset(edge: .bottom) {
+            Color.clear.frame(height: AppTheme.Spacing.tabBarClearance - 24)
         }
     }
 
-    // MARK: - Sort Menu
+    private func listRow(_ bookmark: BookmarkEntity) -> some View {
+        NavigationLink {
+            BookmarkDetailView(entity: bookmark)
+        } label: {
+            BookmarkRow(entity: bookmark)
+        }
+        .buttonStyle(.plain)
+        .navigationLinkIndicatorVisibility(.hidden)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                pendingDelete = bookmark
+            } label: {
+                Label(AppStrings.delete, systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                openBookmark(bookmark)
+            } label: {
+                Label(AppStrings.open, systemImage: "safari")
+            }
+            .tint(AppTheme.Colors.primaryBlue)
+        }
+        .contextMenu { bookmarkMenu(bookmark) }
+    }
+
+    @ViewBuilder
+    private func bookmarkMenu(_ bookmark: BookmarkEntity) -> some View {
+        Button {
+            openBookmark(bookmark)
+        } label: {
+            Label(openLinksIn == "In-App Browser" ? AppStrings.openInApp : AppStrings.openInSafari, systemImage: "safari")
+        }
+        Button {
+            ClipboardService.copyToClipboard(bookmark.url)
+            Haptics.success()
+        } label: {
+            Label(AppStrings.copyURL, systemImage: "doc.on.doc")
+        }
+        Button {
+            try? bookmark.toggleFavorite(in: viewContext)
+            Haptics.light()
+        } label: {
+            Label(bookmark.isFavorite ? AppStrings.unfavorite : AppStrings.favorite,
+                  systemImage: bookmark.isFavorite ? "star.slash" : "star")
+        }
+        Divider()
+        Button(role: .destructive) {
+            pendingDelete = bookmark
+        } label: {
+            Label(AppStrings.delete, systemImage: "trash")
+        }
+    }
+
+    private func openBookmark(_ bookmark: BookmarkEntity) {
+        BookmarkLinkOpener.open(
+            bookmark,
+            inApp: openLinksIn == "In-App Browser",
+            context: viewContext
+        ) {
+            inAppURL = URL(string: bookmark.url)
+            showInAppBrowser = inAppURL != nil
+        }
+    }
 
     private var sortMenu: some View {
         Menu {
             ForEach(BookmarkSortOption.allCases) { option in
                 Button {
-                    withAnimation { sortOption = option }
+                    withAnimation(AppTheme.Motion.snappy) { sortOption = option }
+                    Haptics.selection()
                 } label: {
                     HStack {
                         Text(option.displayName)
@@ -255,18 +344,17 @@ struct BookmarkListView: View {
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(AppTheme.Colors.primaryBlue)
         }
+        .accessibilityLabel(AppStrings.defaultSort)
     }
-
-    // MARK: - Sort Helper
 
     private func sorted(_ bookmarks: [BookmarkEntity]) -> [BookmarkEntity] {
         switch sortOption {
         case .dateCreatedNewest: return bookmarks.sorted { $0.dateCreated > $1.dateCreated }
         case .dateCreatedOldest: return bookmarks.sorted { $0.dateCreated < $1.dateCreated }
-        case .alphabetical:      return bookmarks.sorted { $0.title.lowercased() < $1.title.lowercased() }
+        case .alphabetical:      return bookmarks.sorted { $0.displayTitle.lowercased() < $1.displayTitle.lowercased() }
         case .lastModified:      return bookmarks.sorted { $0.lastModified > $1.lastModified }
         }
     }

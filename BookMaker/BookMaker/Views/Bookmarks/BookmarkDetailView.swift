@@ -1,13 +1,12 @@
 import SwiftUI
 import CoreData
-import SafariServices
 
 struct BookmarkDetailView: View {
     @Environment(\.managedObjectContext) private var viewContext
     @Environment(\.dismiss) private var dismiss
 
     @ObservedObject var entity: BookmarkEntity
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
     @AppStorage("openLinksIn") private var openLinksIn = "Safari"
 
     @State private var showEditSheet = false
@@ -24,32 +23,43 @@ struct BookmarkDetailView: View {
                 VStack(spacing: AppTheme.Spacing.md) {
                     heroCard
                     actionRow
+                    urlCard
                     if !entity.descriptionText.isEmpty { notesCard }
                     if !entity.tagList.isEmpty { tagsCard }
                     metaCard
                 }
                 .padding(.horizontal, AppTheme.Spacing.lg)
                 .padding(.top, AppTheme.Spacing.md)
-                .padding(.bottom, 100)
+                .padding(.bottom, AppTheme.Spacing.tabBarClearance)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { showEditSheet = true } label: {
-                        Label(AppStrings.edit, systemImage: "pencil")
+                HStack(spacing: 12) {
+                    Button {
+                        toggleFavorite()
+                    } label: {
+                        Image(systemName: entity.isFavorite ? "star.fill" : "star")
+                            .foregroundColor(entity.isFavorite ? AppTheme.Colors.favoriteGold : AppTheme.Colors.primaryBlue)
                     }
-                    Button { showShareSheet = true } label: {
-                        Label(AppStrings.share, systemImage: "square.and.arrow.up")
+                    .accessibilityLabel(entity.isFavorite ? AppStrings.unfavorite : AppStrings.favorite)
+
+                    Menu {
+                        Button { showEditSheet = true } label: {
+                            Label(AppStrings.edit, systemImage: "pencil")
+                        }
+                        Button { showShareSheet = true } label: {
+                            Label(AppStrings.share, systemImage: "square.and.arrow.up")
+                        }
+                        Divider()
+                        Button(role: .destructive) { showDeleteAlert = true } label: {
+                            Label(AppStrings.delete, systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundColor(AppTheme.Colors.primaryBlue)
                     }
-                    Divider()
-                    Button(role: .destructive) { showDeleteAlert = true } label: {
-                        Label(AppStrings.delete, systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .foregroundColor(AppTheme.Colors.primaryBlue)
                 }
             }
         }
@@ -69,120 +79,127 @@ struct BookmarkDetailView: View {
             Button(AppStrings.delete, role: .destructive) { deleteAndDismiss() }
             Button(AppStrings.cancel, role: .cancel) {}
         } message: {
-            Text("\"\(entity.title)\"\(AppStrings.willBeRemoved)")
+            Text("\"\(entity.displayTitle)\"\(AppStrings.willBeRemoved)")
         }
+        .sensoryFeedback(.success, trigger: urlCopied)
     }
 
-    // MARK: - Hero Card
-
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
-            HStack(spacing: AppTheme.Spacing.md) {
-                DomainIconView(domain: entity.domain, size: 56)
+        HStack(alignment: .top, spacing: AppTheme.Spacing.md) {
+            DomainIconView(domain: entity.domain, size: 60)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entity.displayTitle)
-                        .font(AppTheme.Typography.title3(weight: .bold))
-                        .foregroundColor(AppTheme.Colors.textPrimary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(entity.displayTitle)
+                    .font(AppTheme.Typography.title3(weight: .bold))
+                    .foregroundColor(AppTheme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Button { openInSafari() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "link")
-                                .font(.system(size: 11))
-                            Text(entity.domain)
-                                .font(AppTheme.Typography.footnote())
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 10))
-                        }
-                        .foregroundColor(AppTheme.Colors.primaryBlue)
+                Button { openLink() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "link")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(entity.domain)
+                            .font(AppTheme.Typography.footnote(weight: .medium))
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
+                    .foregroundColor(AppTheme.Colors.primaryBlue)
                 }
-
-                Spacer()
+                .buttonStyle(.plain)
             }
 
+            Spacer(minLength: 0)
         }
         .appCardStyle(padding: AppTheme.Spacing.lg)
     }
 
-    // MARK: - Action Row
-
     private var actionRow: some View {
         HStack(spacing: AppTheme.Spacing.sm) {
-            // Open in Safari
-            Button(action: openInSafari) {
-                VStack(spacing: 4) {
+            Button(action: openLink) {
+                VStack(spacing: 5) {
                     Image(systemName: "safari.fill")
-                        .font(.system(size: 20))
-                    Text("Open")
+                        .font(.system(size: 20, weight: .semibold))
+                    Text(AppStrings.open)
                         .font(AppTheme.Typography.caption(weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 64)
+                .frame(height: 68)
                 .foregroundColor(.white)
                 .background(AppTheme.Gradients.primary)
                 .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ScalePressButtonStyle())
 
-            // Copy URL
             Button(action: copyURL) {
-                VStack(spacing: 4) {
+                VStack(spacing: 5) {
                     Image(systemName: urlCopied ? "checkmark" : "doc.on.doc.fill")
-                        .font(.system(size: 20))
-                    Text(urlCopied ? AppStrings.copied : "Copy")
+                        .font(.system(size: 20, weight: .semibold))
+                    Text(urlCopied ? AppStrings.copied : AppStrings.copy)
                         .font(AppTheme.Typography.caption(weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 64)
+                .frame(height: 68)
                 .foregroundColor(AppTheme.Colors.primaryBlue)
                 .background(AppTheme.Colors.lightBlue)
                 .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .animation(.easeInOut(duration: 0.15), value: urlCopied)
+            .buttonStyle(ScalePressButtonStyle())
+            .animation(AppTheme.Motion.snappy, value: urlCopied)
 
-            // Share
-            Button { showShareSheet = true } label: {
-                VStack(spacing: 4) {
+            Button {
+                Haptics.light()
+                showShareSheet = true
+            } label: {
+                VStack(spacing: 5) {
                     Image(systemName: "square.and.arrow.up.fill")
-                        .font(.system(size: 20))
+                        .font(.system(size: 20, weight: .semibold))
                     Text(AppStrings.share)
                         .font(AppTheme.Typography.caption(weight: .semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 64)
+                .frame(height: 68)
                 .foregroundColor(AppTheme.Colors.primaryBlue)
                 .background(AppTheme.Colors.lightBlue)
                 .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ScalePressButtonStyle())
         }
     }
 
-    // MARK: - Notes Card
+    private var urlCard: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            Label(AppStrings.fullURL, systemImage: "link")
+                .font(AppTheme.Typography.caption(weight: .semibold))
+                .foregroundColor(AppTheme.Colors.textSecondary)
+
+            Text(entity.url)
+                .font(AppTheme.Typography.footnote())
+                .foregroundColor(AppTheme.Colors.primaryBlue)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .appCardStyle()
+        .onTapGesture { openLink() }
+    }
 
     private var notesCard: some View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
-            Label("Notes", systemImage: "note.text")
+            Label(AppStrings.notes, systemImage: "note.text")
                 .font(AppTheme.Typography.caption(weight: .semibold))
                 .foregroundColor(AppTheme.Colors.textSecondary)
 
             Text(entity.descriptionText)
                 .font(AppTheme.Typography.subheadline())
                 .foregroundColor(AppTheme.Colors.textPrimary)
-                .lineSpacing(2)
+                .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .appCardStyle()
     }
 
-    // MARK: - Tags Card
-
     private var tagsCard: some View {
         VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
-            Label("Tags", systemImage: "tag.fill")
+            Label(AppStrings.tagsLabel, systemImage: "tag.fill")
                 .font(AppTheme.Typography.caption(weight: .semibold))
                 .foregroundColor(AppTheme.Colors.textSecondary)
 
@@ -194,8 +211,6 @@ struct BookmarkDetailView: View {
         }
         .appCardStyle()
     }
-
-    // MARK: - Meta Card
 
     private var metaCard: some View {
         VStack(spacing: 0) {
@@ -210,7 +225,7 @@ struct BookmarkDetailView: View {
 
             if let lastVisited = entity.lastVisited {
                 Divider().padding(.leading, 36)
-                metaRow(icon: "eye", label: "Last visited",
+                metaRow(icon: "eye", label: AppStrings.lastVisited,
                         value: lastVisited.formatted(date: .abbreviated, time: .shortened))
             }
         }
@@ -220,7 +235,7 @@ struct BookmarkDetailView: View {
     private func metaRow(icon: String, label: String, value: String) -> some View {
         HStack(spacing: AppTheme.Spacing.sm) {
             Image(systemName: icon)
-                .font(.system(size: 13))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(AppTheme.Colors.primaryBlue)
                 .frame(width: 20)
 
@@ -232,36 +247,41 @@ struct BookmarkDetailView: View {
 
             Text(value)
                 .font(AppTheme.Typography.footnote())
-                .foregroundColor(AppTheme.Colors.textSecondary)
+                .foregroundColor(AppTheme.Colors.textPrimary)
         }
         .padding(.vertical, AppTheme.Spacing.sm)
     }
 
-    // MARK: - Actions
-
-    private func openInSafari() {
-        guard URL(string: entity.url) != nil else { return }
-        try? entity.recordVisit(in: viewContext)
-        if openLinksIn == "In-App Browser" {
+    private func openLink() {
+        BookmarkLinkOpener.open(
+            entity,
+            inApp: openLinksIn == "In-App Browser",
+            context: viewContext
+        ) {
             showInAppBrowser = true
-        } else {
-            UIApplication.shared.open(URL(string: entity.url)!)
         }
     }
 
     private func copyURL() {
         ClipboardService.copyToClipboard(entity.url)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.success()
         urlCopied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { urlCopied = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { urlCopied = false }
+    }
+
+    private func toggleFavorite() {
+        withAnimation(AppTheme.Motion.bouncy) {
+            try? entity.toggleFavorite(in: viewContext)
+        }
+        Haptics.light()
     }
 
     private func deleteAndDismiss() {
         try? BookmarkService.delete(entity, in: viewContext)
+        Haptics.warning()
         dismiss()
     }
 }
-
 
 #Preview {
     NavigationStack {

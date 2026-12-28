@@ -3,17 +3,19 @@ import CoreData
 
 struct SettingsView: View {
     @Environment(\.managedObjectContext) private var viewContext
+    @Environment(\.openURL) private var openURL
     @FetchRequest(
         sortDescriptors: [SortDescriptor(\.dateCreated, order: .reverse)],
         predicate: NSPredicate(format: "isArchived == false")
     )
     private var allBookmarks: FetchedResults<BookmarkEntity>
 
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
     @AppStorage("bookmarkLayout") private var bookmarkLayout = "list"
     @AppStorage("colorScheme") private var colorScheme = "system"
-    @State private var showClearAlert = false
     @AppStorage("openLinksIn") private var openLinksIn = "Safari"
+    @AppStorage("defaultSortOption") private var defaultSortKey = BookmarkSortOption.dateCreatedNewest.rawValue
+    @State private var showClearAlert = false
     @State private var showExportSheet = false
     @State private var exportFileURL: URL?
 
@@ -29,7 +31,7 @@ struct SettingsView: View {
                         appearanceSection
                         dataSection
                         aboutSection
-                        Spacer().frame(height: AppTheme.Spacing.xxxl)
+                        Spacer().frame(height: AppTheme.Spacing.tabBarClearance)
                     }
                     .padding(.horizontal, AppTheme.Spacing.lg)
                     .padding(.top, AppTheme.Spacing.md)
@@ -40,6 +42,7 @@ struct SettingsView: View {
             .alert(AppStrings.clearAllConfirmTitle, isPresented: $showClearAlert) {
                 Button(AppStrings.clearAllBookmarks, role: .destructive) {
                     allBookmarks.forEach { try? $0.softDelete(in: viewContext) }
+                    Haptics.warning()
                 }
                 Button(AppStrings.cancel, role: .cancel) { }
             } message: {
@@ -52,8 +55,6 @@ struct SettingsView: View {
             }
         }
     }
-
-    // MARK: - Export
 
     private func exportBookmarks() {
         struct ExportItem: Codable {
@@ -78,17 +79,20 @@ struct SettingsView: View {
         }
 
         let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(items) else { return }
 
         let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("bookmarks_export.json")
-        try? data.write(to: tempURL)
-        exportFileURL = tempURL
-        showExportSheet = true
+            .appendingPathComponent("BookMaker-bookmarks.json")
+        do {
+            try data.write(to: tempURL, options: .atomic)
+            exportFileURL = tempURL
+            showExportSheet = true
+            Haptics.success()
+        } catch {
+            Haptics.error()
+        }
     }
-
-    // MARK: - App Header Card
 
     private var appHeader: some View {
         HStack(spacing: AppTheme.Spacing.md) {
@@ -97,25 +101,27 @@ struct SettingsView: View {
                     .fill(AppTheme.Gradients.primary)
                     .frame(width: 58, height: 58)
                 Image(systemName: "bookmark.fill")
-                    .font(.system(size: 26))
+                    .font(.system(size: 26, weight: .semibold))
                     .foregroundColor(.white)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("BookMaker")
                     .font(AppTheme.Typography.title3(weight: .bold))
                     .foregroundColor(AppTheme.Colors.textPrimary)
                 Text(AppStrings.appSubtitle)
                     .font(AppTheme.Typography.caption())
                     .foregroundColor(AppTheme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(AppStrings.localStorageNote)
+                    .font(AppTheme.Typography.caption(weight: .medium))
+                    .foregroundColor(AppTheme.Colors.primaryBlue)
             }
 
             Spacer()
         }
         .appCardStyle(padding: AppTheme.Spacing.md)
     }
-
-    // MARK: - General
 
     private var generalSection: some View {
         SettingsGroupCard(title: AppStrings.generalSection) {
@@ -131,18 +137,22 @@ struct SettingsView: View {
                     icon: "globe", iconColor: Color.teal,
                     label: AppStrings.openLinksIn,
                     selection: $openLinksIn,
-                    options: [("Safari", "Safari"), ("In-App Browser", "In-App Browser")]
+                    options: [(AppStrings.safariOption, "Safari"), (AppStrings.inAppBrowserOption, "In-App Browser")]
+                )
+                SettingsDivider()
+                settingsPickerRow(
+                    icon: "arrow.up.arrow.down", iconColor: AppTheme.Colors.deepBlue,
+                    label: AppStrings.defaultSort,
+                    selection: $defaultSortKey,
+                    options: BookmarkSortOption.allCases.map { ($0.displayName, $0.rawValue) }
                 )
             }
         }
     }
 
-    // MARK: - Appearance
-
     private var appearanceSection: some View {
         SettingsGroupCard(title: AppStrings.appearanceSection) {
             VStack(spacing: AppTheme.Spacing.md) {
-                // Dark mode picker
                 VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                     HStack {
                         SettingsIcon(name: "moon.stars.fill", color: Color.indigo)
@@ -153,18 +163,9 @@ struct SettingsView: View {
                     }
 
                     HStack(spacing: AppTheme.Spacing.sm) {
-                        AppearanceModeButton(
-                            label: AppStrings.systemMode,
-                            value: "system", selection: $colorScheme
-                        )
-                        AppearanceModeButton(
-                            label: AppStrings.lightMode,
-                            value: "light", selection: $colorScheme
-                        )
-                        AppearanceModeButton(
-                            label: AppStrings.darkModeOption,
-                            value: "dark", selection: $colorScheme
-                        )
+                        AppearanceModeButton(label: AppStrings.systemMode, value: "system", selection: $colorScheme)
+                        AppearanceModeButton(label: AppStrings.lightMode, value: "light", selection: $colorScheme)
+                        AppearanceModeButton(label: AppStrings.darkModeOption, value: "dark", selection: $colorScheme)
                     }
                 }
                 .padding(AppTheme.Spacing.md)
@@ -172,7 +173,6 @@ struct SettingsView: View {
                 Divider()
                     .padding(.leading, AppTheme.Spacing.md)
 
-                // Language picker
                 VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                     HStack {
                         SettingsIcon(name: "globe", color: AppTheme.Colors.deepBlue)
@@ -187,14 +187,14 @@ struct SettingsView: View {
                         Text(AppStrings.japanese).tag("ja")
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: appLanguage) { _, _ in
+                        Haptics.selection()
+                    }
                 }
                 .padding(AppTheme.Spacing.md)
-                .padding(.top, 0)
             }
         }
     }
-
-    // MARK: - Data
 
     private var dataSection: some View {
         SettingsGroupCard(title: AppStrings.dataSection) {
@@ -212,8 +212,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - About
-
     private var aboutSection: some View {
         SettingsGroupCard(title: AppStrings.about) {
             VStack(spacing: 0) {
@@ -223,7 +221,7 @@ struct SettingsView: View {
                         .font(AppTheme.Typography.subheadline(weight: .medium))
                         .foregroundColor(AppTheme.Colors.textPrimary)
                     Spacer()
-                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
                         .font(AppTheme.Typography.subheadline())
                         .foregroundColor(AppTheme.Colors.textSecondary)
                 }
@@ -231,35 +229,31 @@ struct SettingsView: View {
 
                 SettingsDivider()
 
-                if let mailto = URL(string: "mailto:support@example.com") {
-                    Link(destination: mailto) {
-                        HStack {
-                            SettingsIcon(name: "envelope.fill", color: Color.orange)
-                            Text(AppStrings.contactSupport)
-                                .font(AppTheme.Typography.subheadline(weight: .medium))
-                                .foregroundColor(AppTheme.Colors.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(AppTheme.Colors.textSecondary)
-                        }
-                        .padding(AppTheme.Spacing.md)
-                    }
-                }
+                settingsLinkRow(
+                    icon: "envelope.fill",
+                    iconColor: Color.orange,
+                    label: AppStrings.contactSupport,
+                    urlString: Constants.URLs.supportPage
+                )
 
                 SettingsDivider()
 
-                settingsActionRow(icon: "hand.raised.fill", iconColor: Color.purple,
-                                  label: AppStrings.privacyPolicy) { }
+                settingsLinkRow(
+                    icon: "hand.raised.fill",
+                    iconColor: Color.purple,
+                    label: AppStrings.privacyPolicy,
+                    urlString: Constants.URLs.privacyPolicy
+                )
             }
         }
     }
 
-    // MARK: - Reusable Row Builders
-
     private func settingsActionRow(icon: String, iconColor: Color, label: String,
                                    isDestructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
             HStack {
                 SettingsIcon(name: icon, color: iconColor)
                 Text(label)
@@ -267,6 +261,28 @@ struct SettingsView: View {
                     .foregroundColor(isDestructive ? .red : AppTheme.Colors.textPrimary)
                 Spacer()
                 Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppTheme.Colors.textSecondary)
+            }
+            .padding(AppTheme.Spacing.md)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsLinkRow(icon: String, iconColor: Color, label: String, urlString: String) -> some View {
+        Button {
+            Haptics.light()
+            if let url = URL(string: urlString) {
+                openURL(url)
+            }
+        } label: {
+            HStack {
+                SettingsIcon(name: icon, color: iconColor)
+                Text(label)
+                    .font(AppTheme.Typography.subheadline(weight: .medium))
+                    .foregroundColor(AppTheme.Colors.textPrimary)
+                Spacer()
+                Image(systemName: "arrow.up.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(AppTheme.Colors.textSecondary)
             }
@@ -285,13 +301,14 @@ struct SettingsView: View {
                 }
             }
             .tint(AppTheme.Colors.primaryBlue)
-            Spacer()
+            .onChange(of: selection.wrappedValue) { _, _ in
+                Haptics.selection()
+            }
+            Spacer(minLength: 0)
         }
         .padding(AppTheme.Spacing.md)
     }
 }
-
-// MARK: - AppearanceModeButton
 
 struct AppearanceModeButton: View {
     let label: String
@@ -302,9 +319,10 @@ struct AppearanceModeButton: View {
 
     var body: some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(AppTheme.Motion.snappy) {
                 selection = value
             }
+            Haptics.selection()
         } label: {
             Text(label)
                 .font(AppTheme.Typography.subheadline(weight: isSelected ? .semibold : .regular))
@@ -325,10 +343,7 @@ struct AppearanceModeButton: View {
         }
         .buttonStyle(.plain)
     }
-
 }
-
-// MARK: - Local Helper Components (Settings-scoped)
 
 struct SettingsGroupCard<Content: View>: View {
     let title: String
@@ -346,8 +361,12 @@ struct SettingsGroupCard<Content: View>: View {
 
             content
                 .background(AppTheme.Colors.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
-                .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 2)
+                .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous)
+                        .stroke(AppTheme.Colors.cardStroke, lineWidth: 1)
+                )
+                .shadow(color: AppTheme.Colors.cardShadow.opacity(0.65), radius: 10, x: 0, y: 3)
         }
     }
 }
@@ -362,7 +381,7 @@ struct SettingsIcon: View {
                 .fill(color)
                 .frame(width: 30, height: 30)
             Image(systemName: name)
-                .font(.system(size: 14))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.white)
         }
     }
