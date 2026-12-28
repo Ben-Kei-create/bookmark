@@ -4,14 +4,15 @@ import CoreData
 struct ContentView: View {
     @State private var selectedTab: AppTab = .bookmarks
     @AppStorage("colorScheme") private var colorScheme = "system"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
 
-    enum AppTab: CaseIterable {
+    enum AppTab: CaseIterable, Equatable {
         case bookmarks, settings
 
         var icon: String {
             switch self {
             case .bookmarks: "bookmark.fill"
-            case .settings:  "gear"
+            case .settings:  "gearshape.fill"
             }
         }
 
@@ -32,11 +33,13 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .id(appLanguage)
 
             floatingTabBar
         }
         .ignoresSafeArea(edges: .bottom)
         .preferredColorScheme(preferredScheme)
+        .tint(AppTheme.Colors.primaryBlue)
     }
 
     private var preferredScheme: ColorScheme? {
@@ -47,8 +50,6 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Tab Bar
-
     private var floatingTabBar: some View {
         HStack(spacing: AppTheme.Spacing.xs) {
             ForEach(AppTab.allCases, id: \.label) { tab in
@@ -58,11 +59,16 @@ struct ContentView: View {
         .padding(6)
         .background(
             Capsule()
-                .fill(AppTheme.Colors.cardBackground)
-                .shadow(color: Color.black.opacity(0.12), radius: 20, x: 0, y: 8)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    Capsule()
+                        .stroke(AppTheme.Colors.cardStroke, lineWidth: 1)
+                )
+                .shadow(color: AppTheme.Colors.cardShadow, radius: 18, x: 0, y: 8)
         )
         .padding(.horizontal, 48)
-        .padding(.bottom, 28)
+        .padding(.bottom, 22)
+        .sensoryFeedback(.selection, trigger: selectedTab)
     }
 
     @ViewBuilder
@@ -70,7 +76,7 @@ struct ContentView: View {
         let isSelected = selectedTab == tab
 
         Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.70)) {
+            withAnimation(AppTheme.Motion.snappy) {
                 selectedTab = tab
             }
         } label: {
@@ -95,7 +101,9 @@ struct ContentView: View {
             )
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.28, dampingFraction: 0.70), value: isSelected)
+        .animation(AppTheme.Motion.snappy, value: isSelected)
+        .accessibilityLabel(tab.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

@@ -1,9 +1,16 @@
 import SwiftUI
 
 struct EmptyStateView: View {
+    var title: String = AppStrings.emptyHeadline1
+    var accent: String = AppStrings.emptyHeadline2
+    var message: String = AppStrings.emptyDescription
+    var buttonTitle: String = AppStrings.addYourFirstBookmark
+    var buttonIcon: String = "plus"
+    var systemImage: String = "bookmark.fill"
     let action: () -> Void
+
     @State private var appeared = false
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,59 +25,53 @@ struct EmptyStateView: View {
                     .opacity(appeared ? 1 : 0)
                     .offset(y: appeared ? 0 : 12)
 
-                VStack(spacing: AppTheme.Spacing.sm) {
-                    PrimaryGradientButton(AppStrings.addYourFirstBookmark, icon: "plus", action: action)
-                }
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 16)
+                PrimaryGradientButton(buttonTitle, icon: buttonIcon, action: action)
+                    .opacity(appeared ? 1 : 0)
+                    .offset(y: appeared ? 0 : 16)
             }
             .padding(.horizontal, AppTheme.Spacing.xl)
 
             Spacer()
+            Spacer().frame(height: AppTheme.Spacing.tabBarClearance)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.78).delay(0.05)) {
+            withAnimation(AppTheme.Motion.gentle.delay(0.05)) {
                 appeared = true
             }
         }
     }
 
-    // MARK: - Illustration
-
     private var illustration: some View {
         ZStack {
-            // Outer pale ring
             Circle()
-                .fill(AppTheme.Colors.lightBlue.opacity(0.5))
-                .frame(width: 136, height: 136)
+                .fill(AppTheme.Colors.lightBlue.opacity(0.55))
+                .frame(width: 140, height: 140)
 
-            // Inner gradient circle
             Circle()
                 .fill(
                     RadialGradient(
                         colors: [
                             AppTheme.Colors.lightBlue,
-                            AppTheme.Colors.primaryBlue.opacity(0.18)
+                            AppTheme.Colors.primaryBlue.opacity(0.16)
                         ],
                         center: .center,
                         startRadius: 0,
-                        endRadius: 60
+                        endRadius: 62
                     )
                 )
-                .frame(width: 108, height: 108)
+                .frame(width: 110, height: 110)
 
-            // Bookmark icon
-            Image(systemName: "bookmark.fill")
-                .font(.system(size: 52, weight: .semibold))
+            Image(systemName: systemImage)
+                .font(.system(size: 48, weight: .semibold))
                 .foregroundStyle(AppTheme.Gradients.primary)
                 .symbolRenderingMode(.hierarchical)
 
-            // Decorative sparkles
             sparkle(offset: CGSize(width: 52, height: -42), size: 10, opacity: 0.55)
             sparkle(offset: CGSize(width: -50, height: -28), size: 7, opacity: 0.38)
             sparkle(offset: CGSize(width: 38, height: 50), size: 8, opacity: 0.42)
         }
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -82,29 +83,25 @@ struct EmptyStateView: View {
             .offset(offset)
     }
 
-    // MARK: - Headline
-
     private var headlineBlock: some View {
         VStack(spacing: AppTheme.Spacing.sm) {
             VStack(spacing: 2) {
-                Text(AppStrings.emptyHeadline1)
+                Text(title)
                     .font(AppTheme.Typography.title(weight: .bold))
                     .foregroundColor(AppTheme.Colors.textPrimary)
-                Text(AppStrings.emptyHeadline2)
+                Text(accent)
                     .font(AppTheme.Typography.title(weight: .bold))
                     .foregroundColor(AppTheme.Colors.primaryBlue)
             }
             .multilineTextAlignment(.center)
 
-            Text(AppStrings.emptyDescription)
+            Text(message)
                 .font(AppTheme.Typography.subheadline())
                 .foregroundColor(AppTheme.Colors.textSecondary)
                 .multilineTextAlignment(.center)
-                .lineSpacing(2)
+                .lineSpacing(3)
         }
     }
-
-    // MARK: - Tip
 }
 
 #Preview {

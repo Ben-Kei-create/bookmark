@@ -1,5 +1,6 @@
 import SwiftUI
 import SafariServices
+import UIKit
 
 // MARK: - PrimaryGradientButton
 
@@ -15,7 +16,10 @@ struct PrimaryGradientButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.medium()
+            action()
+        } label: {
             HStack(spacing: AppTheme.Spacing.sm) {
                 if let icon {
                     Image(systemName: icon)
@@ -30,11 +34,20 @@ struct PrimaryGradientButton: View {
             .background(AppTheme.Gradients.primary)
             .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
             .shadow(
-                color: AppTheme.Colors.primaryBlue.opacity(0.35),
-                radius: 10, x: 0, y: 5
+                color: AppTheme.Colors.primaryBlue.opacity(0.32),
+                radius: 12, x: 0, y: 6
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ScalePressButtonStyle())
+    }
+}
+
+struct ScalePressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(AppTheme.Motion.snappy, value: configuration.isPressed)
     }
 }
 
@@ -43,50 +56,42 @@ struct PrimaryGradientButton: View {
 struct SearchBarView: View {
     @Binding var text: String
     let placeholder: String
-    var onFilter: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: AppTheme.Spacing.sm) {
-            HStack(spacing: AppTheme.Spacing.sm) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(AppTheme.Colors.textSecondary)
-                    .font(.system(size: 15))
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(AppTheme.Colors.textSecondary)
+                .font(.system(size: 15, weight: .semibold))
 
-                TextField(placeholder, text: $text)
-                    .font(AppTheme.Typography.subheadline())
-                    .foregroundColor(AppTheme.Colors.textPrimary)
-                    .submitLabel(.search)
+            TextField(placeholder, text: $text)
+                .font(AppTheme.Typography.subheadline())
+                .foregroundColor(AppTheme.Colors.textPrimary)
+                .submitLabel(.search)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
 
-                if !text.isEmpty {
-                    Button {
-                        text = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(AppTheme.Colors.textSecondary)
-                            .font(.system(size: 14))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, AppTheme.Spacing.md)
-            .padding(.vertical, AppTheme.Spacing.sm + 2)
-            .background(AppTheme.Colors.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
-            .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
-
-            if let onFilter {
-                Button(action: onFilter) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(AppTheme.Colors.primaryBlue)
-                        .frame(width: 42, height: 42)
-                        .background(AppTheme.Colors.cardBackground)
-                        .clipShape(Circle())
-                        .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+            if !text.isEmpty {
+                Button {
+                    Haptics.light()
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(AppTheme.Colors.textSecondary)
+                        .font(.system(size: 16))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(AppStrings.clearSearch)
             }
         }
+        .padding(.horizontal, AppTheme.Spacing.md)
+        .padding(.vertical, 11)
+        .background(AppTheme.Colors.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous)
+                .stroke(AppTheme.Colors.cardStroke, lineWidth: 1)
+        )
+        .shadow(color: AppTheme.Colors.cardShadow.opacity(0.7), radius: 8, x: 0, y: 2)
     }
 }
 
@@ -98,12 +103,15 @@ struct FilterChip: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
             Text(label)
                 .font(AppTheme.Typography.footnote(weight: isSelected ? .semibold : .medium))
                 .foregroundColor(isSelected ? .white : AppTheme.Colors.textPrimary)
                 .padding(.horizontal, AppTheme.Spacing.md)
-                .padding(.vertical, AppTheme.Spacing.xs + 2)
+                .padding(.vertical, 7)
                 .background(
                     isSelected
                         ? AnyShapeStyle(AppTheme.Colors.primaryBlue)
@@ -113,16 +121,12 @@ struct FilterChip: View {
                 .overlay(
                     Capsule().stroke(
                         isSelected ? Color.clear : AppTheme.Colors.divider,
-                        lineWidth: 1.5
+                        lineWidth: 1
                     )
-                )
-                .shadow(
-                    color: isSelected ? AppTheme.Colors.primaryBlue.opacity(0.25) : Color.black.opacity(0.04),
-                    radius: 4, x: 0, y: 2
                 )
         }
         .buttonStyle(.plain)
-        .animation(.easeInOut(duration: 0.18), value: isSelected)
+        .animation(AppTheme.Motion.snappy, value: isSelected)
     }
 }
 
@@ -137,6 +141,7 @@ struct TagChip: View {
             Text(tag)
                 .font(AppTheme.Typography.caption(weight: .medium))
                 .foregroundColor(AppTheme.Colors.primaryBlue)
+                .lineLimit(1)
 
             if let onRemove {
                 Button(action: onRemove) {
@@ -148,7 +153,7 @@ struct TagChip: View {
             }
         }
         .padding(.horizontal, AppTheme.Spacing.sm)
-        .padding(.vertical, AppTheme.Spacing.xs)
+        .padding(.vertical, 5)
         .background(AppTheme.Colors.lightBlue)
         .clipShape(Capsule())
     }
@@ -165,10 +170,14 @@ struct FormCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(AppTheme.Spacing.md)
+            .padding(AppTheme.Spacing.lg)
             .background(AppTheme.Colors.cardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
-            .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 2)
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous)
+                    .stroke(AppTheme.Colors.cardStroke, lineWidth: 1)
+            )
+            .shadow(color: AppTheme.Colors.cardShadow.opacity(0.7), radius: 10, x: 0, y: 3)
     }
 }
 
@@ -188,33 +197,34 @@ struct SectionLabel: View {
 // MARK: - PrivacyInfoCard
 
 struct PrivacyInfoCard: View {
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
 
     var body: some View {
         HStack(spacing: AppTheme.Spacing.md) {
             ZStack {
                 Circle()
                     .fill(AppTheme.Colors.lightBlue)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 40, height: 40)
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 17))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(AppTheme.Colors.primaryBlue)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(AppStrings.privateSecure)
                     .font(AppTheme.Typography.footnote(weight: .semibold))
                     .foregroundColor(AppTheme.Colors.textPrimary)
                 Text(AppStrings.bookmarksStayOnDevice)
                     .font(AppTheme.Typography.caption())
                     .foregroundColor(AppTheme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
         }
         .padding(AppTheme.Spacing.md)
-        .background(AppTheme.Colors.lightBlue.opacity(0.45))
-        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.md, style: .continuous))
+        .background(AppTheme.Colors.lightBlue.opacity(0.42))
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous))
     }
 }
 
@@ -239,82 +249,75 @@ struct DomainIconView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                         .fill(AppTheme.Colors.cardBackground)
-                        .frame(width: size, height: size)
-                        .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 1)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                                .stroke(AppTheme.Colors.divider, lineWidth: 1)
+                        )
                     image
                         .resizable()
                         .scaledToFit()
-                        .frame(width: size * 0.65, height: size * 0.65)
+                        .frame(width: size * 0.62, height: size * 0.62)
                 }
             default:
-                ZStack {
-                    RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [AppTheme.Colors.primaryBlue, AppTheme.Colors.deepBlue],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: size, height: size)
-                    Text(initial)
-                        .font(.system(size: size * 0.40, weight: .bold, design: .default))
-                        .foregroundColor(.white)
-                }
+                fallbackIcon
             }
         }
         .frame(width: size, height: size)
+    }
+
+    private var fallbackIcon: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(AppTheme.Gradients.primary)
+            Text(initial)
+                .font(.system(size: size * 0.40, weight: .bold))
+                .foregroundColor(.white)
+        }
     }
 }
 
 // MARK: - BookmarkGridCell
 
 struct BookmarkGridCell: View {
-    let entity: BookmarkEntity
-
-    private var faviconURL: URL? {
-        URL(string: "https://www.google.com/s2/favicons?domain=\(entity.domain)&sz=128")
-    }
-
-    private var initial: String {
-        String(entity.domain.prefix(1)).uppercased()
-    }
+    @ObservedObject var entity: BookmarkEntity
 
     var body: some View {
-        GeometryReader { geo in
-            let size = geo.size.width
-            AsyncImage(url: faviconURL) { phase in
-                switch phase {
-                case .success(let image):
-                    ZStack {
-                        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                            .fill(AppTheme.Colors.cardBackground)
-                            .shadow(color: Color.black.opacity(0.10), radius: 6, x: 0, y: 2)
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: size * 0.60, height: size * 0.60)
-                    }
-                default:
-                    ZStack {
-                        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [AppTheme.Colors.primaryBlue, AppTheme.Colors.deepBlue],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .shadow(color: AppTheme.Colors.primaryBlue.opacity(0.30), radius: 6, x: 0, y: 2)
-                        Text(initial)
-                            .font(.system(size: size * 0.38, weight: .bold))
-                            .foregroundColor(.white)
+        VStack(spacing: AppTheme.Spacing.sm) {
+            DomainIconView(domain: entity.domain, size: 58)
+                .overlay(alignment: .topTrailing) {
+                    if entity.isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(AppTheme.Colors.favoriteGold)
+                            .padding(4)
+                            .background(AppTheme.Colors.cardBackground)
+                            .clipShape(Circle())
+                            .offset(x: 4, y: -4)
                     }
                 }
-            }
-            .frame(width: size, height: size)
+
+            Text(entity.displayTitle)
+                .font(AppTheme.Typography.caption(weight: .semibold))
+                .foregroundColor(AppTheme.Colors.textPrimary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+
+            Text(entity.domain)
+                .font(AppTheme.Typography.caption())
+                .foregroundColor(AppTheme.Colors.textSecondary)
+                .lineLimit(1)
         }
-        .aspectRatio(1, contentMode: .fit)
+        .padding(.vertical, AppTheme.Spacing.md)
+        .padding(.horizontal, AppTheme.Spacing.sm)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.Colors.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.lg, style: .continuous)
+                .stroke(AppTheme.Colors.cardStroke, lineWidth: 1)
+        )
+        .shadow(color: AppTheme.Colors.cardShadow.opacity(0.65), radius: 8, x: 0, y: 3)
     }
 }
 
@@ -327,7 +330,7 @@ struct SectionHeaderLabel: View {
         Text(title.uppercased())
             .font(AppTheme.Typography.caption(weight: .semibold))
             .foregroundColor(AppTheme.Colors.textSecondary)
-            .tracking(0.5)
+            .tracking(0.6)
     }
 }
 
@@ -386,7 +389,9 @@ struct FlowLayout: Layout {
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+        let controller = SFSafariViewController(url: url)
+        controller.preferredControlTintColor = UIColor(red: 0.04, green: 0.52, blue: 1.00, alpha: 1)
+        return controller
     }
     func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
@@ -401,4 +406,19 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uvc: UIActivityViewController, context: Context) {}
+}
+
+// MARK: - Link Opener
+
+enum BookmarkLinkOpener {
+    static func open(_ entity: BookmarkEntity, inApp: Bool, context: NSManagedObjectContext, showInApp: () -> Void) {
+        guard let url = URL(string: entity.url) else { return }
+        try? entity.recordVisit(in: context)
+        Haptics.light()
+        if inApp {
+            showInApp()
+        } else {
+            UIApplication.shared.open(url)
+        }
+    }
 }

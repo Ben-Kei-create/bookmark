@@ -3,28 +3,57 @@ import CoreData
 
 @main
 struct BookmarkApp: App {
-    let persistenceController = PersistenceController.shared
+    @StateObject private var persistence = PersistenceController.shared
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environment(\.managedObjectContext, persistenceController.container.viewContext)
+            Group {
+                if persistence.isReady {
+                    ContentView()
+                        .environment(\.managedObjectContext, persistence.container.viewContext)
+                } else {
+                    PersistenceErrorView(
+                        message: persistence.loadErrorMessage ?? AppStrings.storageErrorMessage,
+                        onRetry: { persistence.reload() }
+                    )
+                }
+            }
+            .onAppear {
+                if UserDefaults.standard.string(forKey: "appLanguage") == nil {
+                    UserDefaults.standard.set(AppStrings.preferredDefaultLanguage, forKey: "appLanguage")
+                }
+            }
         }
     }
 }
 
-struct PersistenceController {
+final class PersistenceController: ObservableObject {
     static let shared = PersistenceController()
 
     let container: NSPersistentContainer
+    @Published private(set) var isReady = false
+    @Published private(set) var loadErrorMessage: String?
 
     static let appGroupID = "group.com.fumiakiMogi777.BookMaker"
 
     init(inMemory: Bool = false) {
         container = NSPersistentContainer(name: "Bookmark")
+        configureStore(inMemory: inMemory)
+        loadStores()
+    }
 
+    func reload() {
+        if container.persistentStoreCoordinator.persistentStores.isEmpty {
+            loadStores()
+        } else {
+            isReady = true
+            loadErrorMessage = nil
+        }
+    }
+
+    private func configureStore(inMemory: Bool) {
         if inMemory {
-            container.persistentStoreDescriptions.first!.url = URL(fileURLWithPath: "/dev/null")
+            container.persistentStoreDescriptions.first?.url = URL(fileURLWithPath: "/dev/null")
         } else if let groupURL = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID) {
             let storeURL = groupURL.appendingPathComponent("Bookmark.sqlite")
@@ -32,18 +61,32 @@ struct PersistenceController {
         }
 
         container.persistentStoreDescriptions.forEach { desc in
-            desc.setOption(true as NSNumber, forKey: NSMigratePersistentStoresAutomaticallyOption)
-            desc.setOption(true as NSNumber, forKey: NSInferMappingModelAutomaticallyOption)
+            desc.shouldMigrateStoreAutomatically = true
+            desc.shouldInferMappingModelAutomatically = true
+            desc.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
         }
+    }
 
-        container.loadPersistentStores { _, error in
-            if let error = error as NSError? {
-                fatalError("Core Data load failed: \(error), \(error.userInfo)")
+    private func loadStores() {
+        container.loadPersistentStores { [weak self] _, error in
+            let apply = {
+                if let error {
+                    self?.isReady = false
+                    self?.loadErrorMessage = error.localizedDescription
+                } else {
+                    self?.container.viewContext.automaticallyMergesChangesFromParent = true
+                    self?.container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+                    self?.container.viewContext.undoManager = nil
+                    self?.isReady = true
+                    self?.loadErrorMessage = nil
+                }
+            }
+            if Thread.isMainThread {
+                apply()
+            } else {
+                DispatchQueue.main.async(execute: apply)
             }
         }
-
-        container.viewContext.automaticallyMergesChangesFromParent = true
-        container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
     }
 
     // MARK: - Preview helper
@@ -66,4 +109,33 @@ struct PersistenceController {
         try? context.save()
         return controller
     }()
+}
+
+struct PersistenceErrorView: View {
+    let message: String
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(spacing: AppTheme.Spacing.lg) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(AppTheme.Gradients.primary)
+
+            Text(AppStrings.storageErrorTitle)
+                .font(AppTheme.Typography.title3(weight: .bold))
+                .foregroundColor(AppTheme.Colors.textPrimary)
+                .multilineTextAlignment(.center)
+
+            Text(message)
+                .font(AppTheme.Typography.subheadline())
+                .foregroundColor(AppTheme.Colors.textSecondary)
+                .multilineTextAlignment(.center)
+
+            PrimaryGradientButton(AppStrings.retry, icon: "arrow.clockwise", action: onRetry)
+                .padding(.top, AppTheme.Spacing.sm)
+        }
+        .padding(AppTheme.Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppTheme.Colors.paleBackground.ignoresSafeArea())
+    }
 }

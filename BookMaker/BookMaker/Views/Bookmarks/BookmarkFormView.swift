@@ -7,7 +7,7 @@ struct BookmarkFormView: View {
 
     @StateObject private var viewModel: BookmarkFormViewModel
     @FocusState private var focusedField: FormField?
-    @AppStorage("appLanguage") private var appLanguage = "en"
+    @AppStorage("appLanguage") private var appLanguage = AppStrings.preferredDefaultLanguage
 
     var onSave: (() -> Void)?
 
@@ -35,6 +35,7 @@ struct BookmarkFormView: View {
                     .padding(.horizontal, AppTheme.Spacing.lg)
                     .padding(.top, AppTheme.Spacing.md)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(viewModel.editingEntity == nil ? AppStrings.newBookmark : AppStrings.editBookmark)
             .navigationBarTitleDisplayMode(.inline)
@@ -63,15 +64,22 @@ struct BookmarkFormView: View {
                         .foregroundColor(AppTheme.Colors.primaryBlue)
                 }
             }
-            .alert("Error", isPresented: .constant(viewModel.saveError != nil)) {
-                Button("OK") { viewModel.saveError = nil }
+            .alert(AppStrings.errorTitle, isPresented: .init(
+                get: { viewModel.saveError != nil },
+                set: { if !$0 { viewModel.saveError = nil } }
+            )) {
+                Button(AppStrings.ok) { viewModel.saveError = nil }
             } message: {
                 Text(viewModel.saveError ?? "")
             }
+            .onAppear {
+                viewModel.validateURL(in: viewContext)
+                if viewModel.editingEntity == nil {
+                    focusedField = .url
+                }
+            }
         }
     }
-
-    // MARK: - URL Card
 
     private var urlCard: some View {
         FormCard {
@@ -95,35 +103,35 @@ struct BookmarkFormView: View {
                         .submitLabel(.next)
                         .onSubmit { focusedField = .title }
 
-                    Spacer()
-
                     if !viewModel.url.isEmpty {
-                        Button { viewModel.url = "" } label: {
+                        Button {
+                            viewModel.url = ""
+                            viewModel.validateURL(in: viewContext)
+                        } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundColor(AppTheme.Colors.textSecondary)
                         }
                         .buttonStyle(.plain)
                     } else {
-                        Button(AppStrings.paste) { viewModel.pasteFromClipboard() }
-                            .font(AppTheme.Typography.footnote(weight: .semibold))
-                            .foregroundColor(AppTheme.Colors.primaryBlue)
+                        Button(AppStrings.paste) {
+                            viewModel.pasteFromClipboard(in: viewContext)
+                        }
+                        .font(AppTheme.Typography.footnote(weight: .semibold))
+                        .foregroundColor(AppTheme.Colors.primaryBlue)
                     }
                 }
                 .appInputStyle()
 
                 if let error = viewModel.urlError {
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                        Text(error)
-                    }
-                    .font(AppTheme.Typography.caption())
-                    .foregroundColor(AppTheme.Colors.errorRed)
+                    statusLine(icon: "exclamationmark.circle.fill", text: error, color: AppTheme.Colors.errorRed)
+                } else if let paste = viewModel.pasteMessage {
+                    statusLine(icon: "exclamationmark.circle.fill", text: paste, color: AppTheme.Colors.errorRed)
+                } else if viewModel.showsValidURLHint {
+                    statusLine(icon: "checkmark.circle.fill", text: AppStrings.urlLooksGood, color: AppTheme.Colors.successGreen)
                 }
             }
         }
     }
-
-    // MARK: - Title Card
 
     private var titleCard: some View {
         FormCard {
@@ -155,12 +163,10 @@ struct BookmarkFormView: View {
         }
     }
 
-    // MARK: - Tags Card
-
     private var tagsCard: some View {
         FormCard {
             VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
-                SectionLabel(text: "Tags", icon: "tag.fill")
+                SectionLabel(text: AppStrings.tagsLabel, icon: "tag.fill")
 
                 if !viewModel.tags.isEmpty {
                     FlowLayout(spacing: AppTheme.Spacing.sm) {
@@ -193,18 +199,11 @@ struct BookmarkFormView: View {
                         .font(AppTheme.Typography.caption())
                         .foregroundColor(AppTheme.Colors.textSecondary)
                 } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                        Text(AppStrings.tagLimitReached)
-                    }
-                    .font(AppTheme.Typography.caption())
-                    .foregroundColor(AppTheme.Colors.textSecondary)
+                    statusLine(icon: "exclamationmark.circle.fill", text: AppStrings.tagLimitReached, color: AppTheme.Colors.textSecondary)
                 }
             }
         }
     }
-
-    // MARK: - Notes Card
 
     private var notesCard: some View {
         FormCard {
@@ -237,15 +236,30 @@ struct BookmarkFormView: View {
         }
     }
 
-    // MARK: - Save
+    private func statusLine(icon: String, text: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            Text(text)
+        }
+        .font(AppTheme.Typography.caption())
+        .foregroundColor(color)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
 
     private func save() {
+        viewModel.validateURL(in: viewContext)
+        guard viewModel.isFormValid else {
+            Haptics.warning()
+            return
+        }
         Task {
             do {
                 try await viewModel.save(in: viewContext)
+                Haptics.success()
                 onSave?()
                 dismiss()
             } catch {
+                Haptics.error()
                 viewModel.saveError = error.localizedDescription
             }
         }
